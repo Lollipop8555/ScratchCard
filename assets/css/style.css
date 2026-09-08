@@ -588,6 +588,11 @@ body::before {
   text-shadow: 0 1px 0 #fff3c9;
 }
 .grid.is-dense .cell-amt-in { font-size: 9px; }
+/* 大数字按位数进一步缩小，避免印制的金额撑满圆格 */
+.cell-amt-in.is-small { font-size: 10px; }
+.cell-amt-in.is-tiny  { font-size: 9px; }
+.grid.is-dense .cell-amt-in.is-small { font-size: 8px; }
+.grid.is-dense .cell-amt-in.is-tiny  { font-size: 7px; }
 .cell-pinyin-in {
   font-size: 8px;
   font-weight: 600;
@@ -596,6 +601,8 @@ body::before {
   color: #9a6a2c;
 }
 .grid.is-dense .cell-pinyin-in { font-size: 6px; }
+.cell-pinyin-in.is-long { font-size: 7px; letter-spacing: 0; }
+.grid.is-dense .cell-pinyin-in.is-long { font-size: 5px; }
 
 /* 刮开后中奖图符加深、放大，便于辨认 */
 .cell.is-xi.is-open .cell-sym,
