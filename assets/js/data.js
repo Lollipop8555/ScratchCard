@@ -8,6 +8,8 @@
  *
  * 【玩法】刮开覆盖膜，刮出「喜」图符即获得该图符下方对应奖金；
  *         刮出「囍」图符即获得该图符下方对应奖金的两倍；奖金兼中兼得。
+ *         每个刮开区下方都印着一个底纹金额（与实体票一致），底纹偶尔是
+ *         500 / 1000 / 10000… 这类中高额数字，但没有图符就不兑奖。
  *
  * 【公开参数】返奖率 65%、公益金 20%、中奖面 31.91%、
  *            10元票 11 个奖级 / 10 次中奖机会（2 行 5 列）、
@@ -171,6 +173,21 @@
     return D[n];
   }
 
+  /**
+   * 抽一个格子的底纹金额（见 buildIndex 的 _printVals）。
+   * 与真实刮刮乐一致：格内印着数字，但只有带「喜/囍」的格才兑奖，
+   * 因此底纹偶尔会印出 500 / 1000 / 10000 这类大金额却不中奖。
+   */
+  function pickPrint(game) {
+    if (!game._printVals || !game._printVals.length) return pick(game._lowPool);
+    var r = Math.random() * game._printTotal;
+    var cum = game._printCum;
+    for (var i = 0; i < cum.length; i++) {
+      if (r < cum[i]) return game._printVals[i];
+    }
+    return game._printVals[cum.length - 1];
+  }
+
   function shuffled(arr) {
     var a = arr.slice();
     for (var i = a.length - 1; i > 0; i--) {
@@ -196,6 +213,22 @@
     game._minPrint = Math.min.apply(null, game.prizes);
     game._splitPool = game.prizes.filter(function (v) { return v >= game._minPrint; });
     game._lowPool = game.prizes.filter(function (v) { return v <= game.price * 10; });
+    // 非中奖格/非喜格底纹金额的抽奖池：真实票面里每个格下方都印着金额，
+    // 底纹也会偶尔出现中高额数字（金额大、但没有「喜」，不兑奖）。
+    // 权重按“面值的倍数”分档：低额最密，中高额偶发，头奖金额不放入底纹。
+    game._printVals = [];
+    game._printCum = [];
+    var _pp = 0;
+    var _pv, _pm, _pw;
+    for (var _pi = 1; _pi < game.prizes.length; _pi++) {
+      _pv = game.prizes[_pi];
+      _pm = _pv / game.price;
+      _pw = _pm <= 10 ? 30 : _pm <= 20 ? 8 : _pm <= 50 ? 2.6 : _pm <= 200 ? 1.0 : 0.4;
+      game._printVals.push(_pv);
+      _pp += _pw;
+      game._printCum.push(_pp);
+    }
+    game._printTotal = _pp;
     // 低面额判定线：单张奖额 ≤ 面值×3 视为“低面额奖级”（本保底调节的目标档）
     game._lowCap = game.price * 3;
     // 票面结构派生值：主玩法区行数、好运区格数、总中奖机会次数
@@ -339,7 +372,7 @@
     if (!plan || !plan.win) {
       var blank = [];
       for (var i = 0; i < game.chances; i++) {
-        blank.push({ type: 'none', print: pick(game._lowPool), amount: 0 });
+        blank.push({ type: 'none', print: pickPrint(game), amount: 0 });
       }
       return blank;
     }
@@ -400,13 +433,15 @@
    *    整本只是把这套设定按“本”组织与派奖。
    * 1. 每本先抽返奖率 R（见 drawBookRtp），得到内部配额 G = R × 一本总价（取整到 10 元），
    *    并恒不低于保底额（一本总价 × 50%），全程不向玩家展示；
-   * 2. 把 G 按“现有标准奖级权重”拆成若干注：
-   *    - 注数 M 由 G 与官方平均单注奖金（奖池返奖 ÷ 中奖张数）推导，且不超过一本张数，
-   *      因此本内中奖面自然收敛到官方的 31.91%（返奖越高的本，中奖张数越多）；
-   *    - 逐注从表内金额中按官方权重配额抽取，并预留尾部注额 ≥ 面值，使 Σ注额 = G 精确成立；
-   *    - 含满额大奖的本：头奖独占一注，其余按保底配额拆到剩余票上。
+   * 2. 把 G 按“现有标准奖级权重”拆成若干注（详见 allocateNotes）：
+   *    - 富本（R ≥ 90%）先把额度的 45%~85% 集中成一注大额奖，让“大奖本”名副其实；
+   *    - 其余额度逐注按官方权重抽取（≤ 剩余额度），注数上限由官方平均单注奖金推导
+   *      （返奖越高的本，中奖张数越多），因此本内中奖面收敛到官方的 31.91%；
+   *    - 余额再升级进已有注（按官方权重抽更高奖级），并按需随机补齐一注，
+   *      使 E[Σ注额] = G 严格成立，同时自然长出 100 / 200 / 500… 这类中高档奖级；
+   *    - 含满额大奖的本：头奖独占一注，其余额度按同一流程拆分。
    * 3. 注随机落到编号连续的一本中（票号顺序不变，中奖位置乱序），其余票为未中奖票；
-   * 4. 中奖票把注额按奖级表金额拆成 1~3 个刮开区；「囷」格的印制值为该格金额的一半
+   * 4. 中奖票把注额按奖级表金额拆成 1~3 个刮开区；「囍」格的印制值为该格金额的一半
    *    （兑奖按该图符下方奖金的两倍，即与印制拆分自洽）；
    *    50 元票的注额还可能落到顶部「好运区」（刮出金额即中奖，无翻倍）。
    * 整本实付总额 = G，恒 ≥ 一本总价 × 50%，故天然合格；
@@ -424,7 +459,8 @@
 
     for (; attempts <= 24; attempts++) {
       draw = drawBookRtp(game);
-      guarantee = Math.max(game.guaranteeLow, Math.round(draw.rtp * game.sales / 10) * 10);
+      // 多留一个最小奖级的余量：注额合计可能比配额少一点点，保底 50% 仍恒成立
+      guarantee = Math.max(game.guaranteeLow + game._minPrint, Math.round(draw.rtp * game.sales / 10) * 10);
       res = buildQuotaBook(game, guarantee, draw.jackpot, baseNo);
       if (res.notes > 0 && res.notes <= game.bookSize && res.total >= game.guaranteeLow) break;
     }
@@ -453,11 +489,102 @@
   }
 
   /**
-   * 把本配额 G 拆成若干注金额：
-   * M ≈ G ÷ 官方平均单注奖金，且不超过 maxNotes（一本张数）；
-   * 每步在表内金额 [面值, remaining-尾部预留] 中按官方权重抽，
-   * 保证“注数 = M、每注 ≥ 面值、Σ注额 = G”。
-   * jackpot=true 时头奖独占一注，其余配额拆到剩余票上。
+   * 在奖级表中按官方 counts 权重抽一个「≤ cap」的注额（cap = 本内剩余额度）。
+   * 权重直接沿用官方中奖注数，因此 200 / 500 / 1000… 会以官方频率出现，
+   * 只有当剩余额度装不下时才被自然排除——小额本本来也装不下大额奖。
+   */
+  function pickNoteAmount(game, cap) {
+    var cand = [];
+    var total = 0;
+    var i;
+    for (i = 0; i < game.prizes.length; i++) {
+      if (game.prizes[i] <= cap) {
+        cand.push(i);
+        total += game.counts[i];
+      }
+    }
+    if (!cand.length) return game._minPrint;
+    var r = Math.random() * total;
+    var acc = 0;
+    for (i = 0; i < cand.length; i++) {
+      acc += game.counts[cand[i]];
+      if (r < acc) return game.prizes[cand[i]];
+    }
+    return game.prizes[cand[cand.length - 1]];
+  }
+
+  /** 取落在 [lo, hi] 内、最接近 target 的奖级金额（无候选返回 0） */
+  function nearestLevel(game, target, lo, hi) {
+    var best = 0;
+    var gap = Infinity;
+    for (var i = 0; i < game.prizes.length; i++) {
+      var v = game.prizes[i];
+      if (v < lo || v > hi) continue;
+      var g = Math.abs(v - target);
+      if (g < gap) { gap = g; best = v; }
+    }
+    return best;
+  }
+
+  /** 按官方 counts 权重在 (cur, cur+rest] 内抽一个更高的奖级，返回下标（无则返回 -1） */
+  function pickUpgrade(game, cur, rest) {
+    var cand = [];
+    var total = 0;
+    var i;
+    for (i = 0; i < game.prizes.length; i++) {
+      var d = game.prizes[i] - cur;
+      if (d > 0 && d <= rest) { cand.push(i); total += game.counts[i]; }
+    }
+    if (!cand.length) return -1;
+    var r = Math.random() * total;
+    var acc = 0;
+    for (i = 0; i < cand.length; i++) {
+      acc += game.counts[cand[i]];
+      if (r < acc) return cand[i];
+    }
+    return cand[cand.length - 1];
+  }
+
+  /**
+   * 把剩余额度「升级」进已有注：随机挑一注，按官方权重抽一个更高的奖级档位。
+   * 本内凑足配额的同时会长出 100 / 200 / 500… 这类中高档奖级，
+   * 而不是把余额再拆成一堆最小奖级的注（那样中奖面会被抬高）。
+   */
+  function absorbRemainder(game, notes, rest) {
+    var guard = 0;
+    while (rest > 0 && notes.length && guard++ < 400) {
+      var order = shuffled(notes.map(function (_, i) { return i; }));
+      var moved = false;
+      for (var k = 0; k < order.length; k++) {
+        var i = order[k];
+        var idx = pickUpgrade(game, notes[i], rest);
+        if (idx >= 0) {
+          rest -= game.prizes[idx] - notes[i];
+          notes[i] = game.prizes[idx];
+          moved = true;
+          break;
+        }
+      }
+      if (!moved) break;
+    }
+    return rest;
+  }
+
+  /**
+   * 把本配额 G 拆成若干注金额（保留官方奖级的长尾）。
+   * ------------------------------------------------------------------
+   * 旧实现按“固定注数 M + 每步硬上限 remaining-(steps-1)×面值”顺序抽取，
+   * 单注被压到均值附近（10 元票上限仅 180 元），本内永远开不出中高档奖级；
+   * 返奖 240% 的“大奖本”也会被摊成几十注小额奖，同样看不到大数字。
+   * 新实现改为额度驱动的顺序抽样：
+   *   1. 富本（返奖 ≥ 90%）先把额度的 30%~75% 集中成一注大额奖（取最接近的奖级档位），
+   *      让“大奖本”名副其实，玩家有机会刮到 500 / 1000 / 10000 这类档位；
+   *   2. 其余额度逐注按官方 counts 权重抽取（只允许 ≤ 剩余额度，Σ注额 ≤ G），
+   *      注数由金额自然决定，本内中奖面仍收敛到官方 31.91%；
+   *   3. 余量不足一注最小奖级时，以 R/最小奖级 的概率补一注（随机取整），
+   *      使 E[Σ注额] = G 严格成立 —— 大基数下整本返奖率仍收敛到 65%，
+   *      单本只在 ±最小奖级 内抖动，不会把均值带偏。
+   * jackpot=true 时头奖独占一注，其余额度按同一流程拆分。
    */
   function allocateNotes(game, guarantee, maxNotes, jackpot) {
     if (jackpot) {
@@ -465,35 +592,34 @@
       var rest = Math.max(game.price, guarantee - top);
       return [top].concat(allocateNotes(game, rest, Math.max(1, maxNotes - 1), false));
     }
-    var price = game.price;
-    var avgCond = game._prizeSum / game._totalWinners; // 官方平均单注奖金（口径：池返奖 ÷ 中奖张数）
-    var M = Math.max(1, Math.round(guarantee / avgCond));
-    M = Math.min(M, Math.floor(guarantee / price), maxNotes);
+    var minP = game._minPrint;
     var notes = [];
-    var remaining = guarantee;
-    for (var k = 0; k < M; k++) {
-      var stepsLeft = M - k;
-      if (stepsLeft === 1) { notes.push(remaining); remaining = 0; break; }
-      var aMax = remaining - (stepsLeft - 1) * price; // 尾部每注至少留一个面值
-      var cand = [];
-      var wsum = 0;
-      for (var i = 0; i < game.prizes.length; i++) {
-        var v = game.prizes[i];
-        if (v >= price && v <= aMax) {
-          cand.push({ v: v, w: game.counts[i] });
-          wsum += game.counts[i];
-        }
-      }
-      if (!cand.length) { notes.push(remaining); remaining = 0; break; }
-      var r = Math.random() * wsum;
-      var acc = 0;
-      var chosen = cand[0].v;
-      for (i = 0; i < cand.length; i++) {
-        acc += cand[i].w;
-        if (r < acc) { chosen = cand[i].v; break; }
-      }
-      notes.push(chosen);
-      remaining -= chosen;
+    var R = Math.max(minP, guarantee);
+    var avgCond = game._prizeSum / game._totalWinners; // 官方平均单注奖金（池返奖 ÷ 中奖张数）
+    // 注数上限：由官方平均单注奖金推导，使本内中奖面收敛到官方 31.91%。
+    // 1.1 为经验补偿：抽到大注时额度会提前见底，注数略低于 G÷平均单注。
+    var M = Math.max(1, Math.min(maxNotes, Math.floor(R / minP), Math.round(R / avgCond * 1.1)));
+
+    // 1) 富本集中出一注大额奖（金额随本额度放大，且始终是票面已有的奖级档位）
+    if (R >= game.sales * 0.9 && maxNotes > 3) {
+      var big = nearestLevel(game, R * (0.45 + Math.random() * 0.4), minP * 4, R - 2 * minP);
+      if (big > 0) { notes.push(big); R -= big; }
+    }
+
+    // 2) 逐注按官方权重抽取（≤ 剩余额度），注数不超过 M
+    while (notes.length < M && R >= minP) {
+      var v = pickNoteAmount(game, R);
+      notes.push(v);
+      R -= v;
+    }
+
+    // 3) 余额升级进已有注（凑足配额，并自然长出中高档奖级）
+    if (R > 0 && notes.length) R = absorbRemainder(game, notes, R);
+
+    // 4) 仍有余额（档位太粗吸不干净，如 50 元票档差 50）：按 余额/最小奖级 的概率补一注，
+    //    随机取整使 E[Σ注额] = G 严格成立，避免整本返奖率被系统性拉低。
+    if (R > 0 && notes.length && notes.length < maxNotes && Math.random() < R / minP) {
+      notes.push(minP);
     }
     return notes;
   }
@@ -510,7 +636,7 @@
    *   win    : 该张实付奖金（Σ parts）
    *   parts  : 每注拆成的刮开区金额，Σ parts = win
    *   zones  : 与 parts 一一对应，'main' 落玩法区、'bonus' 落好运区（仅 50 元票）
-   *   doubles: 该格是否以「囷」呈现（印制值 = part/2，兑奖按两倍）
+   *   doubles: 该格是否以「囍」呈现（印制值 = part/2，兑奖按两倍）
    *   pos/bpos/prints：格位布局（生成时固定，刷新页面后重绘结果一致）
    */
   function makeBookTicket(game, no, fullNo, note) {
@@ -530,7 +656,7 @@
       var nominal = 0;
       var zones = [];
       var doubles = parts.map(function (p) {
-        // 好运区（50 元票顶部 1×5）：刮出金额即中奖，不参与「囷」翻倍
+        // 好运区（50 元票顶部 1×5）：刮出金额即中奖，不参与「囍」翻倍
         var toBonus = !!(game.bonus && Math.random() < 0.25);
         var dbl = !toBonus && p % 2 === 0 && game.prizes.indexOf(p / 2) >= 0 && Math.random() < 0.35;
         zones.push(toBonus ? 'bonus' : 'main');
@@ -561,7 +687,7 @@
     t.pos = samplePositions(game.chances, mainK.length);
     t.bpos = game.bonusCells ? samplePositions(game.bonusCells, bonusK.length) : [];
     t.prints = [];
-    for (var i = 0; i < game.chances; i++) t.prints.push(pick(game._lowPool));
+    for (var i = 0; i < game.chances; i++) t.prints.push(pickPrint(game));
     return t;
   }
 
@@ -583,7 +709,7 @@
     }
     if (!Array.isArray(t.prints) || t.prints.length !== game.chances) {
       t.prints = [];
-      for (var i = 0; i < game.chances; i++) t.prints.push(pick(game._lowPool));
+      for (var i = 0; i < game.chances; i++) t.prints.push(pickPrint(game));
     }
   }
 
@@ -595,12 +721,15 @@
     var notes = allocateNotes(game, guarantee, game.bookSize, jackpot);
     var winPos = samplePositions(game.bookSize, notes.length);
     var tickets = [];
+    var total = 0;
     for (var i = 0; i < game.bookSize; i++) {
       var posIdx = winPos.indexOf(i);
       var note = posIdx >= 0 ? notes[posIdx] : 0;
+      if (note > 0) total += note;
       tickets.push(makeBookTicket(game, i + 1, baseNo + i + 1, note));
     }
-    return { tickets: tickets, total: guarantee, notes: notes.length };
+    // total 取注额实际合计（随机取整会有 ±最小奖级 的抖动），与玩家可刮出的金额一致
+    return { tickets: tickets, total: total, notes: notes.length };
   }
 
   /**

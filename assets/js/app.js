@@ -828,23 +828,31 @@
       if (openMap[i]) {
         cls += ' is-open' + (c.type !== 'none' ? ' is-hit' : '');
       }
+      // 底纹金额/拼音按位数缩放，避免大数字撑破圆格（圆格本身也已 overflow:hidden）
+      var printStr = XF.money(c.print);
+      var pinyinStr = XF.numToPinyin(c.print);
+      var amtCls = 'cell-amt-in';
+      if (printStr.length >= 9) amtCls += ' is-tiny';
+      else if (printStr.length >= 7) amtCls += ' is-small';
+      var pinCls = 'cell-pinyin-in';
+      if (pinyinStr.length >= 9) pinCls += ' is-long';
       var faceInner;
       if (c.bonus) {
         // 好运区：未刮前为 5 个「喜」（由覆盖膜绘制）；刮开后——中奖即显示金额，未中奖显示祝福文字
         faceInner = c.print > 0
-          ? '<span class="cell-amt-in">¥' + XF.money(c.print) + '</span>' +
-            '<span class="cell-pinyin-in">' + XF.numToPinyin(c.print) + '</span>'
+          ? '<span class="' + amtCls + '">¥' + printStr + '</span>' +
+            '<span class="' + pinCls + '">' + pinyinStr + '</span>'
           : '<span class="cell-sym is-label">' + c.label + '</span>';
       } else if (c.type === 'none') {
         var ic = nextIcon();
         faceInner = '<svg class="cell-icon" viewBox="0 0 32 32">' + (ic.html || ('<path d="' + ic.path + '"/>')) + '</svg>' +
-          '<span class="cell-amt-in">¥' + XF.money(c.print) + '</span>' +
-          '<span class="cell-pinyin-in">' + XF.numToPinyin(c.print) + '</span>';
+          '<span class="' + amtCls + '">¥' + printStr + '</span>' +
+          '<span class="' + pinCls + '">' + pinyinStr + '</span>';
       } else {
-        // 面值显示“下方印制金额”print；「囷」的印制值为中奖金额的一半（兑奖按两倍）
+        // 面值显示“下方印制金额”print；「囍」的印制值为中奖金额的一半（兑奖按两倍）
         faceInner = '<span class="cell-sym">' + (c.type === 'shuang' ? '囍' : '喜') + '</span>' +
-          '<span class="cell-amt-in">¥' + XF.money(c.print) + '</span>' +
-          '<span class="cell-pinyin-in">' + XF.numToPinyin(c.print) + '</span>';
+          '<span class="' + amtCls + '">¥' + printStr + '</span>' +
+          '<span class="' + pinCls + '">' + pinyinStr + '</span>';
       }
       return '<div class="' + cls + '" data-i="' + i + '">' +
         '<div class="cell-circle">' +
