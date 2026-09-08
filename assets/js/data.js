@@ -174,18 +174,34 @@
   }
 
   /**
-   * 抽一个格子的底纹金额（见 buildIndex 的 _printVals）。
-   * 与真实刮刮乐一致：格内印着数字，但只有带「喜/囍」的格才兑奖，
-   * 因此底纹偶尔会印出 500 / 1000 / 10000 这类大金额却不中奖。
+   * 非中奖格（空白格）底纹金额：从固定底纹池抽样，仅作装饰、不兑奖。
+   * 底纹池为用户指定的候选值（含 10/20/…/1000000），覆盖整十、整百、整千、整万、整十万。
+   * 权重随金额递减：小金额常见、大金额（含头奖）稀有，避免头奖数字频繁出现造成误判。
+   * 底纹不超过该票最高奖（game.prizes[0]），不会出现比该票封顶还大的“假”数字。
    */
+  var DECOY_POOL = [
+    { v: 10, w: 9 }, { v: 20, w: 9 }, { v: 30, w: 9 }, { v: 40, w: 9 },
+    { v: 50, w: 9 }, { v: 60, w: 9 }, { v: 80, w: 9 },
+    { v: 100, w: 5 }, { v: 200, w: 5 }, { v: 300, w: 5 },
+    { v: 500, w: 4 }, { v: 600, w: 4 }, { v: 900, w: 4 },
+    { v: 1000, w: 3 }, { v: 5000, w: 1.5 }, { v: 10000, w: 1.2 },
+    { v: 200000, w: 0.25 }, { v: 300000, w: 0.2 }, { v: 800000, w: 0.12 }, { v: 1000000, w: 0.08 }
+  ];
   function pickPrint(game) {
-    if (!game._printVals || !game._printVals.length) return pick(game._lowPool);
-    var r = Math.random() * game._printTotal;
-    var cum = game._printCum;
-    for (var i = 0; i < cum.length; i++) {
-      if (r < cum[i]) return game._printVals[i];
+    var cap = game.prizes[0]; // 该票最高奖，底纹封顶
+    var wsum = 0, i;
+    for (i = 0; i < DECOY_POOL.length; i++) {
+      if (DECOY_POOL[i].v <= cap) wsum += DECOY_POOL[i].w;
     }
-    return game._printVals[cum.length - 1];
+    if (wsum <= 0) return cap;
+    var r = Math.random() * wsum;
+    for (i = 0; i < DECOY_POOL.length; i++) {
+      var it = DECOY_POOL[i];
+      if (it.v > cap) continue;
+      r -= it.w;
+      if (r < 0) return it.v;
+    }
+    return cap;
   }
 
   function shuffled(arr) {
@@ -209,26 +225,9 @@
     game._prizeSum = game.prizes.reduce(function (a, p, i) {
       return a + p * game.counts[i];
     }, 0);
-    // 票面可印刷的金额档位（用于未中奖格与拆分）
+    // 票面可印刷的金额档位（用于中奖格拆分）
     game._minPrint = Math.min.apply(null, game.prizes);
     game._splitPool = game.prizes.filter(function (v) { return v >= game._minPrint; });
-    game._lowPool = game.prizes.filter(function (v) { return v <= game.price * 10; });
-    // 非中奖格/非喜格底纹金额的抽奖池：真实票面里每个格下方都印着金额，
-    // 底纹也会偶尔出现中高额数字（金额大、但没有「喜」，不兑奖）。
-    // 权重按“面值的倍数”分档：低额最密，中高额偶发，头奖金额不放入底纹。
-    game._printVals = [];
-    game._printCum = [];
-    var _pp = 0;
-    var _pv, _pm, _pw;
-    for (var _pi = 1; _pi < game.prizes.length; _pi++) {
-      _pv = game.prizes[_pi];
-      _pm = _pv / game.price;
-      _pw = _pm <= 10 ? 30 : _pm <= 20 ? 8 : _pm <= 50 ? 2.6 : _pm <= 200 ? 1.0 : 0.4;
-      game._printVals.push(_pv);
-      _pp += _pw;
-      game._printCum.push(_pp);
-    }
-    game._printTotal = _pp;
     // 低面额判定线：单张奖额 ≤ 面值×3 视为“低面额奖级”（本保底调节的目标档）
     game._lowCap = game.price * 3;
     // 票面结构派生值：主玩法区行数、好运区格数、总中奖机会次数
