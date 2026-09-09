@@ -320,6 +320,10 @@ body::before {
   position: relative;
   width: 100%;
   max-width: 430px;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
   margin: 0 auto;
   border-radius: 12px;
   padding: 5px;
@@ -546,6 +550,10 @@ body::before {
   height: 100%;
   touch-action: none;
   cursor: grab;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
   z-index: 5;
 }
 
